@@ -1,0 +1,114 @@
+---
+- name: Verify this is a known Ceph OSD host
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname in ceph_osd_perf_textfile_osd_by_host
+    fail_msg: >-
+      No explicit local OSD mapping exists for {{ inventory_hostname }};
+      refusing to install an admin-socket collector on an unexpected host.
+
+- name: Set the local OSD id
+  ansible.builtin.set_fact:
+    ceph_osd_perf_textfile_osd_id: "{{ ceph_osd_perf_textfile_osd_by_host[inventory_hostname] | string }}"
+
+- name: Verify the existing node-exporter textfile collector directory
+  ansible.builtin.stat:
+    path: "{{ ceph_osd_perf_textfile_directory }}"
+  register: ceph_osd_perf_textfile_directory_stat
+
+- name: Verify node-exporter already scrapes the expected textfile directory
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - node_exporter
+      - -p
+      - ExecStart
+      - --value
+  register: ceph_osd_perf_textfile_node_exporter_exec
+  changed_when: false
+
+- name: Verify the local OSD admin socket exists
+  ansible.builtin.command:
+    argv:
+      - test
+      - -S
+      - "/run/ceph/ceph-osd.{{ ceph_osd_perf_textfile_osd_id }}.asok"
+  changed_when: false
+
+- name: Verify preconditions before installing the local collector
+  ansible.builtin.assert:
+    that:
+      - ceph_osd_perf_textfile_directory_stat.stat.isdir | default(false)
+      - ceph_osd_perf_textfile_directory_stat.stat.pw_name | default('') == 'node-exp'
+      - ceph_osd_perf_textfile_directory_stat.stat.gr_name | default('') == 'node-exp'
+      - "'--collector.textfile' in ceph_osd_perf_textfile_node_exporter_exec.stdout"
+      - ("--collector.textfile.directory=" ~ ceph_osd_perf_textfile_directory) in ceph_osd_perf_textfile_node_exporter_exec.stdout
+    fail_msg: >-
+      The verified node-exporter textfile path or its ownership differs from
+      the expected existing configuration; no collector files were installed.
+
+- name: Verify the existing Ceph CLI
+  ansible.builtin.command:
+    argv:
+      - test
+      - -x
+      - /usr/bin/ceph
+  changed_when: false
+
+- name: Install the restricted local perf-counter reader
+  ansible.builtin.copy:
+    src: ceph-osd-perf-textfile.py
+    dest: /usr/local/sbin/ceph-osd-perf-textfile
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the local systemd oneshot unit
+  ansible.builtin.template:
+    src: ceph-osd-perf-textfile.service.j2
+    dest: /etc/systemd/system/ceph-osd-perf-textfile.service
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the local systemd timer
+  ansible.builtin.template:
+    src: ceph-osd-perf-textfile.timer.j2
+    dest: /etc/systemd/system/ceph-osd-perf-textfile.timer
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable the short non-overlapping collection timer
+  ansible.builtin.systemd:
+    name: ceph-osd-perf-textfile.timer
+    daemon_reload: true
+    enabled: true
+    state: started
+
+- name: Publish the first local OSD metric snapshot
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - start
+      - ceph-osd-perf-textfile.service
+  changed_when: false
+
+- name: Read the published textfile
+  ansible.builtin.slurp:
+    src: "{{ ceph_osd_perf_textfile_directory }}/ceph-osd-perf.prom"
+  register: ceph_osd_perf_textfile_published
+
+- name: Verify the first snapshot includes OSD, RocksDB, and success metrics
+  ansible.builtin.assert:
+    that:
+      - "'ceph_osd_perf_textfile_collection_success' in (ceph_osd_perf_textfile_published.content | b64decode)"
+      - "'ceph_osd_perf_textfile_collection_success{cluster=\"rook-ceph\",ceph_daemon=\"osd.' ~ ceph_osd_perf_textfile_osd_id ~ '\"} 1' in (ceph_osd_perf_textfile_published.content | b64decode)"
+      - "'ceph_osd_slow_ops_total' in (ceph_osd_perf_textfile_published.content | b64decode)"
+      - "'ceph_rocksdb_submit_sync_latency_sum' in (ceph_osd_perf_textfile_published.content | b64decode)"
+      - "'ceph_rocksdb_compact_completed' in (ceph_osd_perf_textfile_published.content | b64decode)"
+    fail_msg: >-
+      The local OSD textfile snapshot did not contain the expected successful,
+      OSD-specific counter set.
+

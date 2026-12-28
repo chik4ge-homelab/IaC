@@ -1,0 +1,11 @@
+---
+ceph_osd_perf_textfile_osd_by_host:
+  host02: 0
+  host03: 2
+  host04: 1
+ceph_osd_perf_textfile_directory: /var/lib/node_exporter
+ceph_osd_perf_textfile_state_directory: /var/lib/ceph-osd-perf-textfile
+ceph_osd_perf_textfile_initial_delay_seconds: 30
+ceph_osd_perf_textfile_interval_seconds: 60
+ceph_osd_perf_textfile_timeout_seconds: 3
+

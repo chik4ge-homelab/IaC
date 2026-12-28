@@ -1,0 +1,27 @@
+[Unit]
+Description=Collect selected local Ceph OSD perf counters for node-exporter
+Documentation=https://docs.ceph.com/en/squid/monitoring/
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=ceph
+Group=node-exp
+SupplementaryGroups=ceph
+UMask=0027
+StateDirectory=ceph-osd-perf-textfile
+StateDirectoryMode=0750
+ExecStart=/usr/bin/python3 /usr/local/sbin/ceph-osd-perf-textfile --osd-id {{ ceph_osd_perf_textfile_osd_id }} --host {{ inventory_hostname }} --socket /run/ceph/ceph-osd.{{ ceph_osd_perf_textfile_osd_id }}.asok --output {{ ceph_osd_perf_textfile_directory }}/ceph-osd-perf.prom --state {{ ceph_osd_perf_textfile_state_directory }}/osd-{{ ceph_osd_perf_textfile_osd_id }}.last-success --timeout {{ ceph_osd_perf_textfile_timeout_seconds }}
+TimeoutStartSec=10s
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths={{ ceph_osd_perf_textfile_directory }}
+
+[Install]
+WantedBy=multi-user.target
+

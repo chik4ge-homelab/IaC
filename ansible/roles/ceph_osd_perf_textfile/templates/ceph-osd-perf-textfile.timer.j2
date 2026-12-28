@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh selected local Ceph OSD textfile metrics
+
+[Timer]
+OnActiveSec={{ ceph_osd_perf_textfile_initial_delay_seconds }}s
+OnUnitInactiveSec={{ ceph_osd_perf_textfile_interval_seconds }}s
+AccuracySec=5s
+Unit=ceph-osd-perf-textfile.service
+
+[Install]
+WantedBy=timers.target
+
