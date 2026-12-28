@@ -1,0 +1,54 @@
+---
+- name: Expose Ceph manager performance counters on the existing Prometheus endpoint
+  hosts: host03
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the current Ceph Prometheus performance-counter setting
+      ansible.builtin.command:
+        argv:
+          - ceph
+          - config
+          - get
+          - mgr
+          - mgr/prometheus/exclude_perf_counters
+      register: ceph_exclude_perf_counters_before
+      changed_when: false
+
+    - name: Verify the current setting is understood
+      ansible.builtin.assert:
+        that:
+          - ceph_exclude_perf_counters_before.stdout | trim in ['true', 'false']
+        fail_msg: >-
+          Expected mgr/prometheus/exclude_perf_counters to be true or false;
+          refusing to change an unexpected value.
+
+    - name: Enable manager perf counters for the existing scrape endpoint
+      ansible.builtin.command:
+        argv:
+          - ceph
+          - config
+          - set
+          - mgr
+          - mgr/prometheus/exclude_perf_counters
+          - 'false'
+      when: ceph_exclude_perf_counters_before.stdout | trim == 'true'
+      changed_when: true
+
+    - name: Verify the manager perf-counter setting
+      ansible.builtin.command:
+        argv:
+          - ceph
+          - config
+          - get
+          - mgr
+          - mgr/prometheus/exclude_perf_counters
+      register: ceph_exclude_perf_counters_after
+      changed_when: false
+
+    - name: Confirm perf counters are enabled
+      ansible.builtin.assert:
+        that:
+          - ceph_exclude_perf_counters_after.stdout | trim == 'false'
+        fail_msg: >-
+          Ceph did not retain the expected mgr/prometheus/exclude_perf_counters=false setting.
