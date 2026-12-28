@@ -1,0 +1,9 @@
+---
+- name: Publish selected local Ceph OSD perf counters through the existing node-exporter textfile collector
+  hosts: "host02,host03,host04"
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - ceph_osd_perf_textfile
+
